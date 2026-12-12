@@ -36,17 +36,20 @@ class ValueCritic(nn.Module):
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         # TODO: implement the forward pass of the critic network
-        pass
+        return self.network(obs).flatten()
 
     def update(self, obs: np.ndarray, q_values: np.ndarray) -> dict:
+        self.optimizer.zero_grad()
         obs = ptu.from_numpy(obs)
         q_values = ptu.from_numpy(q_values)
 
         # TODO: compute the loss using the observations and q_values
-        loss = None
+        predicted_values = self(obs)
+        loss = (q_values - predicted_values).pow(2).mean()
 
         # TODO: perform an optimizer step
-        pass
+        loss.backward()
+        self.optimizer.step()
 
         return {
             "Baseline Loss": loss.item(),

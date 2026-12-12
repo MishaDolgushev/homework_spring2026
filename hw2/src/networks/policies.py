@@ -60,9 +60,9 @@ class MLPPolicy(nn.Module):
     def get_action(self, obs: np.ndarray) -> np.ndarray:
         """Takes a single observation (as a numpy array) and returns a single action (as a numpy array)."""
         # TODO: implement get_action
-        action = None
+        action = self(ptu.from_numpy(obs))[0].sample()
 
-        return action
+        return ptu.to_numpy(action)
 
     def forward(self, obs: torch.FloatTensor):
         """
@@ -72,10 +72,36 @@ class MLPPolicy(nn.Module):
         """
         if self.discrete:
             # TODO: define the forward pass for a policy with a discrete action space.
-            pass
+            logits = self.logits_net(obs)
+            # print("logits shape: ", logits.shape)
+            cnt_distributions = 1 if logits.ndim == 1 else logits.shape[0]
+            if cnt_distributions == 1:
+                policy_dist = [
+                    torch.distributions.categorical.Categorical(logits=logits)
+                ]
+            else:
+                policy_dist = [
+                    torch.distributions.categorical.Categorical(logits=logits[i])
+                    for i in range(cnt_distributions)
+                ]
         else:
             # TODO: define the forward pass for a policy with a continuous action space.
-            pass
+            means = self.mean_net(obs)
+            cnt_distributions = 1 if means.ndim == 1 else means.shape[0]
+            if cnt_distributions == 1:
+                policy_dist = [
+                    torch.distributions.multivariate_normal.MultivariateNormal(
+                        means, torch.diag(self.logstd.exp().pow(2))
+                    )
+                ]
+            else:
+                policy_dist = [
+                    torch.distributions.multivariate_normal.MultivariateNormal(
+                        means[i], torch.diag(self.logstd.exp().pow(2))
+                    )
+                    for i in range(cnt_distributions)
+                ]
+        return policy_dist
 
     def update(self, obs: np.ndarray, actions: np.ndarray, *args, **kwargs) -> dict:
         """
@@ -95,15 +121,23 @@ class MLPPolicyPG(MLPPolicy):
         advantages: np.ndarray,
     ) -> dict:
         """Implements the policy gradient actor update."""
+        self.optimizer.zero_grad()
         obs = ptu.from_numpy(obs)
         actions = ptu.from_numpy(actions)
         advantages = ptu.from_numpy(advantages)
-
         # TODO: compute the policy gradient actor loss
-        loss = None
+        policy_distributions = self(obs)
+        actions_log_probs = torch.stack(
+            [
+                policy_distributions[i].log_prob(action)
+                for i, action in enumerate(actions)
+            ]
+        )
+        loss = -(actions_log_probs * advantages).mean()
 
         # TODO: perform an optimizer step
-        pass
+        loss.backward()
+        self.optimizer.step()
 
         return {
             "Actor Loss": loss.item(),
